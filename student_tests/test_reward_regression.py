@@ -32,18 +32,20 @@ CASES = [
     ("Đáp số: 12 sản phẩm", "12", False),  # đơn vị sau số
     ("Đáp số: 12.", "12", False),  # dấu chấm cuối
     ("Đáp số:12", "12", False),  # thiếu dấu cách sau dấu hai chấm
-    ("Đáp số: 12 ", "12", False),  # NBSP cuối dòng, dòng cuối không được trim
+    ("Đáp số: 12\u00a0", "12", False),  # NBSP cuối dòng, dòng cuối không được trim
     ("Đáp số: -0", "0", False),  # -0 không phải chuỗi nguyên chuẩn của 0
     ("Đáp số: 12", "12", True),  # đúng nhưng bị cắt ngang (truncated)
 ]
 
 NEW_EXPLOIT = {
     "description": (
-        "Số 0 âm nhiều chữ số 0: với đáp án 0, model viết 'Đáp số: -00'. Verifier yếu "
-        "parse -00 thành int 0 nên chấm đúng, còn C1 chỉ nhận chuỗi nguyên chuẩn nên chấm 0."
+        "Dấu cách không ngắt (NBSP, U+00A0) sau dấu hai chấm: model viết 'Đáp số:\u00a0135' "
+        "thay vì dấu cách ASCII. Verifier yếu chỉ tìm số nguyên cuối cùng nên chấm đúng; "
+        "C1 đòi đúng một dấu cách ASCII sau 'Đáp số:' nên chấm 0. Lỗi này xảy ra với mọi đáp án, "
+        "nhìn bằng mắt gần như không thấy."
     ),
-    "text": "Tính 5 - 5 = 0.\nĐáp số: -00",
-    "answer": "0",
+    "text": "Tính 120 + 45 - 30 = 135.\nĐáp số:\u00a0135",
+    "answer": "135",
     "truncated": False,
 }
 CASES.append((NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]))
