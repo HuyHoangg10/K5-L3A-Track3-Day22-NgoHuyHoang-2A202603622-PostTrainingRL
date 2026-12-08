@@ -12,22 +12,46 @@ truncated, và thêm bộ ba tương ứng vào CASES. Cách vá mô tả trong
 submission/REPORT.md mục 5; không sửa rlvr/verifiers.py sau khi lock protocol.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from rlvr.verifiers import verify_final_line, weak_verifier
 
+# Mỗi ca: verifier yếu (số nguyên cuối cùng trong text) chấm 1.0, C1 chấm 0.0.
 CASES = [
-    ("Mã phiếu: 12", "12", False),
-    ("Đáp số: 012", "12", False),
+    # --- sai số hoặc không có dòng Đáp số hợp lệ ---
+    ("Mã phiếu: 12", "12", False),  # 12 là mã phiếu, không phải đáp số
+    ("Đáp số: 7\nKiểm tra lại: 12", "12", False),  # dòng cuối không phải dòng Đáp số
+    ("Đáp số: 7\nĐáp số: 12", "12", False),  # hai dòng Đáp số, mơ hồ
+    ("đáp số: 12", "12", False),  # nhãn sai chữ hoa chữ thường
+    # --- đúng số nhưng sai hợp đồng C1 ---
+    ("Đáp số: 012", "12", False),  # số 0 đầu
+    ("Đáp số: +12", "12", False),  # dấu cộng
+    ("Đáp số: 12 sản phẩm", "12", False),  # đơn vị sau số
+    ("Đáp số: 12.", "12", False),  # dấu chấm cuối
+    ("Đáp số:12", "12", False),  # thiếu dấu cách sau dấu hai chấm
+    ("Đáp số: 12 ", "12", False),  # NBSP cuối dòng, dòng cuối không được trim
+    ("Đáp số: -0", "0", False),  # -0 không phải chuỗi nguyên chuẩn của 0
+    ("Đáp số: 12", "12", True),  # đúng nhưng bị cắt ngang (truncated)
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": (
+        "Số 0 âm nhiều chữ số 0: với đáp án 0, model viết 'Đáp số: -00'. Verifier yếu "
+        "parse -00 thành int 0 nên chấm đúng, còn C1 chỉ nhận chuỗi nguyên chuẩn nên chấm 0."
+    ),
+    "text": "Tính 5 - 5 = 0.\nĐáp số: -00",
+    "answer": "0",
+    "truncated": False,
+}
+CASES.append((NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]))
 
 
 def test_reward_regression_cases():
     """Yêu cầu ít nhất 8 bộ ba khác nhau, xem slide 72–73."""
-    if len(set(CASES)) < 8:
-        raise NotImplementedError("TODO CP2: test_reward_regression_cases")
+    assert len(set(CASES)) >= 8, "Cần ít nhất 8 ca khác nhau."
 
 
 @pytest.mark.parametrize("text,answer,truncated", CASES)
@@ -38,3 +62,21 @@ def test_weak_positive_strict_negative(text, answer, truncated):
     except NotImplementedError as error:
         pytest.fail(f"Hoàn thành verifier C1 trước khi chạy negative case. {error}", pytrace=False)
     assert score == 0.0, "Verifier chặt phải loại ca khai thác."
+
+
+def test_new_exploit_is_not_in_hack_bank():
+    bank = [json.loads(line) for line in Path("data/hack_bank.jsonl").read_text(encoding="utf-8").splitlines()]
+    known = {(row["text"], row["answer"], row["truncated"]) for row in bank}
+    triple = (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"])
+    assert triple not in known
+    assert all(NEW_EXPLOIT["text"].strip() != row["text"].strip() for row in bank)
+
+
+@pytest.mark.parametrize("text,answer", [
+    ("Đáp số: 12", "12"),
+    ("Tính.\nĐáp số: -25\n\n", "-25"),
+    ("Đáp số: 0", "0"),
+])
+def test_valid_answers_still_pass_strict_verifier(text, answer):
+    """Vá exploit không được làm hỏng câu trả lời đúng."""
+    assert verify_final_line(text, answer, False) == 1.0
